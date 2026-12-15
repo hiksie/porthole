@@ -1,7 +1,7 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::{Ellipsis, Wrapping};
 use iced::widget::{column, container, qr_code, row, rule, scrollable, stack, text, void};
-use iced::{Alignment, Length, Task, padding};
+use iced::{Alignment, Length, Task, Widget, padding};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use tokio::net::TcpListener;
@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 
 use crate::button::ButtonLabel;
 use crate::dialog::dialog;
-use crate::settings::{self, Data};
+use crate::settings;
 use crate::theme::button::ButtonClass;
 use crate::theme::{self, Theme};
 use crate::{Element, font};
@@ -25,9 +25,14 @@ pub struct App {
     restart_pending: bool,
     local_ips: Option<Vec<IpAddr>>,
     error: Option<String>,
-    qr_modal: Option<qr_code::Data>,
     add_btn_enabled: bool,
-    settings: settings::Settings,
+    modal: Option<Modal>,
+}
+
+#[derive(Debug)]
+enum Modal {
+    Qr(qr_code::Data),
+    Settings(settings::Data),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,9 +55,8 @@ impl Default for App {
             restart_pending: false,
             local_ips: util::detect_local_ips(),
             error: None,
-            qr_modal: None,
             add_btn_enabled: true,
-            settings: settings::Settings::default(),
+            modal: None,
         }
     }
 }
@@ -67,18 +71,9 @@ pub enum Message {
     ServerStopped(Result<(), String>),
     CloseError,
     OpenQrModal(String),
-    CloseQrModal,
+    OpenSettings(settings::Data),
+    CloseDialog,
     Settings(settings::Message),
-}
-
-impl Message {
-    pub fn open_settings(data: settings::Data) -> Message {
-        Message::Settings(settings::Message::Open(data))
-    }
-
-    pub fn close_settings() -> Message {
-        Message::Settings(settings::Message::Close)
-    }
 }
 
 impl App {
@@ -134,7 +129,7 @@ impl App {
             Message::OpenQrModal(url) => {
                 match qr_code::Data::new(url.as_bytes()) {
                     Ok(data) => {
-                        self.qr_modal = Some(data);
+                        self.modal = Some(Modal::Qr(data));
                     }
                     Err(err) => {
                         self.error = Some(err.to_string());
@@ -142,27 +137,38 @@ impl App {
                 }
                 Task::none()
             }
-            Message::CloseQrModal => {
-                self.qr_modal = None;
+            Message::OpenSettings(data) => {
+                self.modal = Some(Modal::Settings(data));
                 Task::none()
             }
-            Message::Settings(message) => match self.settings.update(message) {
-                settings::Action::None => Task::none(),
-                settings::Action::Save(ip, port) => {
-                    let ip_changed = self.config.set_selected_ip(ip);
-                    let port_changed = self.config.set_selected_port(port);
+            Message::CloseDialog => {
+                self.modal = None;
+                Task::none()
+            }
+            Message::Settings(message) => {
+                let Some(Modal::Settings(data)) = &mut self.modal else {
+                    return Task::none();
+                };
 
-                    if ip_changed || port_changed {
-                        self.update_config();
+                match settings::Settings::update(data, message) {
+                    settings::Action::None => Task::none(),
+                    settings::Action::Close => Task::done(Message::CloseDialog),
+                    settings::Action::Save(ip, port) => {
+                        let ip_changed = self.config.set_selected_ip(ip);
+                        let port_changed = self.config.set_selected_port(port);
+
+                        if ip_changed || port_changed {
+                            self.update_config();
+                        }
+
+                        if port_changed && self.server_state == ServerState::Running {
+                            self.restart_server();
+                        }
+
+                        Task::done(Message::CloseDialog)
                     }
-
-                    if port_changed && self.server_state == ServerState::Running {
-                        self.restart_server();
-                    }
-
-                    Task::done(Message::close_settings())
                 }
-            },
+            }
         }
     }
 
@@ -255,7 +261,7 @@ impl App {
             text("No folders selected")
                 .size(12)
                 .style(theme::text::secondary)
-                .into()
+                .boxed()
         } else {
             column(self.config.folders.iter().map(|folder| {
                 let folder_icon = icon::folder().style(theme::text::secondary);
@@ -286,10 +292,10 @@ impl App {
                 .align_y(Alignment::Center)
                 .padding(padding::left(15).right(5))
                 .style(theme::container::light_rounded)
-                .into()
+                .boxed()
             }))
             .spacing(5)
-            .into()
+            .boxed()
         };
 
         let direction = Direction::Vertical(Scrollbar::default().width(15).scroller_width(6));
@@ -343,7 +349,7 @@ impl App {
                 .into_button()
                 .height(28)
                 .padding([0, 12])
-                .on_press(Message::open_settings(Data {
+                .on_press(Message::OpenSettings(settings::Data {
                     port: Some(port),
                     ip: *local_ip,
                     ips: local_ips.clone(),
@@ -353,15 +359,15 @@ impl App {
                     theme::button::BackgroundColor::Blue,
                     theme::button::TextColor::Green,
                 ))
-                .into(),
-                (_, _, _) => void().into(),
+                .boxed(),
+                (_, _, _) => void().boxed(),
             };
 
             Some(
                 row![url_btn, qr_btn]
                     .spacing(4)
                     .align_y(Alignment::Center)
-                    .into(),
+                    .boxed(),
             )
         } else {
             None
@@ -395,22 +401,37 @@ impl App {
         .width(Length::Fill)
         .padding(15);
 
-        let qr_modal: Option<Element<'_, Message>> = self
-            .qr_modal
-            .as_ref()
-            .map(|qr_data| dialog(qr_code(qr_data).cell_size(6).into(), Message::CloseQrModal));
+        let modal = self.modal.as_ref().map(|modal| match modal {
+            Modal::Qr(data) => dialog(qr_code(data).cell_size(6).boxed(), Message::CloseDialog),
+            Modal::Settings(data) => settings::Settings::view(data).map(Message::Settings).boxed(),
+        });
 
-        let settings = self.settings.view().map(|s| s.map(Message::Settings));
-
-        let screen = column![
+        let screen: Element<'_, Message> = column![
             header,
             folders_scrollable,
             error,
             rule::horizontal(1),
             footer
-        ];
+        ]
+        .boxed();
 
-        stack![screen].push(qr_modal).push(settings).into()
+        let mut content = stack![screen];
+        if let Some(modal) = modal {
+            content = content.push(modal);
+        }
+
+        content.boxed()
+    }
+
+    pub fn subscription(&self) -> iced::Subscription<Message> {
+        iced::keyboard::listen().filter_map(|event| {
+            let iced::keyboard::Event::KeyPressed { key, .. } = event else {
+                return None;
+            };
+
+            (key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
+                .then_some(Message::CloseDialog)
+        })
     }
 
     pub fn theme(&self) -> Option<Theme> {
@@ -430,8 +451,8 @@ impl App {
     pub fn settings() -> iced::Settings {
         iced::Settings {
             id: Some(common::APP_ID.into()),
-            default_font: iced::Font::new("JetBrains Mono"),
-            default_text_size: 14.into(),
+            font: iced::Font::new("JetBrains Mono"),
+            text_size: 14.into(),
             fonts: font::load(),
             ..iced::Settings::default()
         }

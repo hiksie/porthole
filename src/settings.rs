@@ -1,18 +1,11 @@
 use std::net::IpAddr;
 
 use iced::{
-    Length, padding,
+    Length, Widget, padding,
     widget::{column, container, pick_list, right, row, text, text_input},
 };
 
 use crate::{Element, button::ButtonLabel, dialog::dialog, theme};
-
-#[derive(Debug, Default)]
-pub enum Settings {
-    #[default]
-    Closed,
-    Open(Data),
-}
 
 #[derive(Debug, Clone)]
 pub struct Data {
@@ -24,7 +17,6 @@ pub struct Data {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Open(Data),
     Close,
     Form(FormMessage),
 }
@@ -40,57 +32,44 @@ pub enum FormMessage {
 pub enum Action {
     #[default]
     None,
+    Close,
     Save(IpAddr, u16),
 }
 
+pub struct Settings;
+
 impl Settings {
-    pub fn update(&mut self, message: Message) -> Action {
+    pub fn update(data: &mut Data, message: Message) -> Action {
         match message {
-            Message::Open(data) => {
-                *self = Settings::Open(data);
-                Action::None
-            }
-            Message::Close => {
-                *self = Settings::Closed;
-                Action::None
-            }
-            Message::Form(message) => match self {
-                Settings::Closed => Action::None,
-                Settings::Open(data) => match message {
-                    FormMessage::ChangePort(value) => {
-                        let value = value.trim();
+            Message::Close => Action::Close,
+            Message::Form(message) => match message {
+                FormMessage::ChangePort(value) => {
+                    let value = value.trim();
 
-                        if value.is_empty() {
-                            data.port = None;
-                        } else {
-                            if let Ok(value) = value.parse::<u16>() {
-                                data.port = Some(value)
-                            }
-                        }
+                    if value.is_empty() {
+                        data.port = None;
+                    } else if let Ok(value) = value.parse::<u16>() {
+                        data.port = Some(value);
+                    }
 
+                    Action::None
+                }
+                FormMessage::ChangeAddr(addr) => {
+                    data.ip = addr;
+                    Action::None
+                }
+                FormMessage::Save => match data.port {
+                    Some(port) => Action::Save(data.ip, port),
+                    None => {
+                        data.port_error = true;
                         Action::None
                     }
-                    FormMessage::ChangeAddr(addr) => {
-                        data.ip = addr;
-                        Action::None
-                    }
-                    FormMessage::Save => match data.port {
-                        Some(port) => Action::Save(data.ip, port),
-                        None => {
-                            data.port_error = true;
-                            Action::None
-                        }
-                    },
                 },
             },
         }
     }
 
-    pub fn view(&self) -> Option<Element<'_, Message>> {
-        let Settings::Open(data) = self else {
-            return None;
-        };
-
+    pub fn view(data: &Data) -> Element<'_, Message> {
         let col = column![
             row![
                 text("ADDRESS")
@@ -131,8 +110,8 @@ impl Settings {
             .width(360)
             .padding(30)
             .style(theme::container::light_rounded)
-            .into();
+            .boxed();
 
-        Some(dialog(content, Message::Close))
+        dialog(content, Message::Close)
     }
 }

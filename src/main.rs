@@ -13,7 +13,7 @@ use crate::app::{App, Message};
 use crate::theme::Theme;
 
 type Element<'a, Message> = iced::Element<'a, Message, Theme, iced::Renderer>;
-type Text<'a> = iced::widget::Text<'a, Theme, iced::Renderer>;
+type Text<'a> = iced::widget::Text<'a, Theme>;
 
 fn main() -> iced::Result {
     iced::application::<App, Message, Theme, iced::Renderer>(App::default, App::update, App::view)
@@ -21,5 +21,6 @@ fn main() -> iced::Result {
         .theme(App::theme)
         .window(App::window_settings())
         .settings(App::settings())
+        .subscription(App::subscription)
         .run()
 }

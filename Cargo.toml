@@ -38,7 +38,7 @@ server = { path = "server" }
 
 [workspace.dependencies.iced]
 git = "https://github.com/iced-rs/iced.git"
-rev = "8abb85ad924e63bd9a8c7c6ef133f406abfc846e"
+rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734"
 version = "0.15.0-dev"
 
 [dependencies]
@@ -48,7 +48,7 @@ iced = { workspace = true, features = [
     "web-colors",
     "advanced",
     "wgpu",
-    "tiny-skia",
+    "vello-cpu",
     "qr_code",
 ] }
 if-addrs = { workspace = true }

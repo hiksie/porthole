@@ -1,5 +1,5 @@
 use iced::{
-    Length,
+    Length, Widget,
     widget::{container, opaque, stack},
 };
 
@@ -33,5 +33,5 @@ pub fn dialog<'a, Message: Clone + 'a>(
     .align_right(Length::Fill)
     .padding(15);
 
-    opaque(stack![overlay, close_btn])
+    opaque(stack![overlay, close_btn]).boxed()
 }

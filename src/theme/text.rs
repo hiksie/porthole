@@ -12,10 +12,15 @@ impl Catalog for Theme {
     fn style(&self, class: &Self::Class<'_>) -> Style {
         class(self)
     }
+
+    fn selection(&self) -> iced::Color {
+        self.palette().button_primary.active
+    }
 }
 
 pub fn secondary(theme: &Theme) -> Style {
     Style {
         color: Some(theme.palette().text_secondary),
+        ..Style::default()
     }
 }
