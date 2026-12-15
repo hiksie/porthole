@@ -6,6 +6,9 @@ const breadcrumbsEl = document.getElementById("breadcrumbs");
 const upBtn = document.getElementById("up-btn");
 const uploadLabel = document.getElementById("upload-label");
 const uploadInput = document.getElementById("upload-input");
+const uploadProgressEl = document.getElementById("upload-progress");
+const uploadProgressTextEl = document.getElementById("upload-progress-text");
+const uploadProgressBarEl = document.getElementById("upload-progress-bar");
 
 let currentRoot = null;
 let currentPath = "";
@@ -188,22 +191,97 @@ upBtn.addEventListener("click", () => {
   openFolder(currentRoot, parts.join("/"));
 });
 
+function showUploadProgress(text, ratio) {
+  uploadProgressEl.hidden = false;
+  uploadProgressTextEl.textContent = text;
+  const percent = Math.max(0, Math.min(100, ratio * 100));
+  uploadProgressBarEl.style.width = `${percent}%`;
+}
+
+function hideUploadProgress() {
+  uploadProgressEl.hidden = true;
+  uploadProgressBarEl.style.width = "0%";
+  uploadProgressTextEl.textContent = "";
+}
+
+function uploadFile(root, path, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        onProgress(event.loaded, event.total);
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`HTTP ${xhr.status}`));
+      }
+    });
+
+    xhr.addEventListener("error", () => reject(new Error("Network error")));
+    xhr.addEventListener("abort", () => reject(new Error("Upload aborted")));
+
+    const url = `/api/upload?root=${encodeURIComponent(root.id)}&path=${encodeURIComponent(path)}`;
+    xhr.open("POST", url);
+    xhr.send(formData);
+  });
+}
+
 uploadInput.addEventListener("change", async () => {
   if (!currentRoot || uploadInput.files.length === 0) return;
-  const formData = new FormData();
-  for (const file of uploadInput.files) {
-    formData.append("file", file, file.name);
-  }
-  setStatus(`Uploading ${uploadInput.files.length} file(s)...`);
+
+  const root = currentRoot;
+  const path = currentPath;
+  const files = Array.from(uploadInput.files);
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  let completedBytes = 0;
+
+  uploadLabel.hidden = true;
+  setStatus(null);
+
   try {
-    const url = `/api/upload?root=${encodeURIComponent(currentRoot.id)}&path=${encodeURIComponent(currentPath)}`;
-    const res = await fetch(url, { method: "POST", body: formData });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await openFolder(currentRoot, currentPath);
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const fileNumber = i + 1;
+
+      showUploadProgress(
+        `Uploading ${fileNumber}/${files.length}: ${file.name} (0%)`,
+        totalBytes > 0 ? completedBytes / totalBytes : i / files.length,
+      );
+
+      await uploadFile(root, path, file, (loaded, total) => {
+        const fileRatio = total > 0 ? loaded / total : 0;
+        const overallRatio = totalBytes > 0
+          ? (completedBytes + Math.min(loaded, total)) / totalBytes
+          : (i + fileRatio) / files.length;
+
+        showUploadProgress(
+          `Uploading ${fileNumber}/${files.length}: ${file.name} (${Math.round(fileRatio * 100)}%)`,
+          overallRatio,
+        );
+      });
+
+      completedBytes += file.size;
+      showUploadProgress(
+        `Uploading ${fileNumber}/${files.length}: ${file.name} (100%)`,
+        totalBytes > 0 ? completedBytes / totalBytes : fileNumber / files.length,
+      );
+    }
+
+    hideUploadProgress();
+    await openFolder(root, path);
   } catch (err) {
+    hideUploadProgress();
     setStatus(`Failed to upload file: ${err.message}`);
   } finally {
     uploadInput.value = "";
+    uploadLabel.hidden = !currentRoot;
   }
 });
 

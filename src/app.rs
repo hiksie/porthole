@@ -403,7 +403,9 @@ impl App {
 
         let modal = self.modal.as_ref().map(|modal| match modal {
             Modal::Qr(data) => dialog(qr_code(data).cell_size(6).boxed(), Message::CloseDialog),
-            Modal::Settings(data) => settings::Settings::view(data).map(Message::Settings).boxed(),
+            Modal::Settings(data) => settings::Settings::view(data)
+                .map(Message::Settings)
+                .boxed(),
         });
 
         let screen: Element<'_, Message> = column![

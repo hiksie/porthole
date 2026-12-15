@@ -4,6 +4,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::state::AppState;
@@ -103,6 +104,11 @@ pub async fn download(
     let file = tokio::fs::File::open(&file_path)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let len = file
+        .metadata()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .len();
 
     let body = Body::from_stream(ReaderStream::new(file));
 
@@ -115,10 +121,8 @@ pub async fn download(
 
     let headers = [
         (header::CONTENT_TYPE, mime.to_string()),
-        (
-            header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{filename}\""),
-        ),
+        (header::CONTENT_LENGTH, len.to_string()),
+        (header::CONTENT_DISPOSITION, content_disposition(&filename)),
     ];
 
     Ok((headers, body).into_response())
@@ -144,18 +148,36 @@ pub async fn upload(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    while let Some(field) = multipart.next_field().await.map_err(|err| err.status())? {
+    while let Some(mut field) = multipart.next_field().await.map_err(|err| err.status())? {
         let Some(file_name) = field.file_name().map(str::to_string) else {
             continue;
         };
 
         let safe_name = sanitize_filename(&file_name);
         let dest = dir.join(&safe_name);
-        let data = field.bytes().await.map_err(|err| err.status())?;
 
-        tokio::fs::write(&dest, &data)
+        let mut file = tokio::fs::File::create(&dest)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let result: Result<(), StatusCode> = async {
+            while let Some(chunk) = field.chunk().await.map_err(|err| err.status())? {
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            }
+            file.flush()
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(status) = result {
+            drop(file);
+            let _ = tokio::fs::remove_file(&dest).await;
+            return Err(status);
+        }
     }
 
     Ok(StatusCode::OK)
@@ -191,4 +213,34 @@ fn sanitize_filename(name: &str) -> String {
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty() && n != "." && n != "..")
         .unwrap_or_else(|| "file".to_string())
+}
+
+fn content_disposition(filename: &str) -> String {
+    let mut fallback = String::with_capacity(filename.len());
+    for b in filename.bytes() {
+        let c = match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b' ' => b as char,
+            _ => '_',
+        };
+        fallback.push(c);
+    }
+    if fallback.trim().is_empty() {
+        fallback = "file".to_string();
+    }
+
+    let mut encoded = String::with_capacity(filename.len());
+    for b in filename.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
+                encoded.push(b as char);
+            }
+            b' ' => encoded.push_str("%20"),
+            _ => {
+                encoded.push('%');
+                encoded.push_str(&format!("{b:02X}"));
+            }
+        }
+    }
+
+    format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
