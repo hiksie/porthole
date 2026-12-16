@@ -4,23 +4,41 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Porthole</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/css/fontello.css" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <header class="topbar">
-    <button id="up-btn" class="icon-btn" title="Up" hidden>&larr;</button>
-    <nav id="breadcrumbs" class="breadcrumbs"></nav>
+    <div id="brand" class="brand">
+      <img src="/favicon.svg" alt="" class="brand-icon" width="26" height="26" />
+      <span class="brand-name">Porthole</span>
+    </div>
+    <label id="upload-label" class="upload-btn" title="Upload file" hidden>
+      <i class="icon-upload" aria-hidden="true"></i>
+      <span class="upload-btn-text">Upload</span>
+      <input id="upload-input" type="file" multiple hidden />
+    </label>
   </header>
 
-  <main>
+  <main id="drop-zone" class="drop-zone">
+    <div class="nav-row">
+      <button id="up-btn" class="icon-btn" title="Up" aria-label="Go up" hidden>
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M15 19l-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <nav id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></nav>
+    </div>
     <p id="status" class="status" hidden></p>
     <ul id="entries" class="entries"></ul>
+    <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+      <div class="drop-overlay-card">
+        <i class="icon-upload" aria-hidden="true"></i>
+        <span>Drop files to upload</span>
+      </div>
+    </div>
   </main>
-
-  <label id="upload-label" class="fab" title="Upload file" hidden>
-    +
-    <input id="upload-input" type="file" multiple hidden />
-  </label>
 
   <div id="upload-progress" class="upload-progress" hidden>
     <div id="upload-progress-text" class="upload-progress-text"></div>

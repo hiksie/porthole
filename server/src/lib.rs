@@ -30,6 +30,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/folders", get(handlers::list_folders))
         .route("/api/browse", get(handlers::browse))
         .route("/api/download", get(handlers::download))
+        .route("/api/stream", get(handlers::stream))
         .route(
             "/api/upload",
             post(handlers::upload).layer(DefaultBodyLimit::disable()),

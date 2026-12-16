@@ -98,3 +98,32 @@ fn folder_id(canonical: &Path) -> String {
     canonical.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::folder_id;
+    use std::path::Path;
+
+    #[test]
+    fn folder_id_is_deterministic_for_same_path() {
+        let path = Path::new("/tmp/some/folder");
+        assert_eq!(folder_id(path), folder_id(path));
+    }
+
+    #[test]
+    fn folder_id_differs_for_different_paths() {
+        let a = folder_id(Path::new("/tmp/folder-a"));
+        let b = folder_id(Path::new("/tmp/folder-b"));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn folder_id_is_16_char_lowercase_hex() {
+        let id = folder_id(Path::new("/tmp/some/folder"));
+        assert_eq!(id.len(), 16);
+        assert!(
+            id.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+    }
+}
